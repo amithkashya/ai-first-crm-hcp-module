@@ -42,32 +42,27 @@ def analyze_notes(raw_notes: str, form_context: dict[str, Any] | None = None) ->
     """Uses Groq when configured; keeps local dev usable without an API key."""
     form_context = form_context or {}
     llm = _model()
+    parsed = {}
     if llm:
-        response = llm.invoke(
-            [
-                SystemMessage(
-                    content=(
-                        "You are a life-sciences CRM analyst. Extract compliant, concise CRM fields "
-                        "from HCP interaction notes. Return only JSON with keys: summary, sentiment, "
-                        "products, topics, objections, opportunities, compliance_flags, next_best_action."
-                    )
-                ),
-                HumanMessage(content=json.dumps({"notes": raw_notes, "form_context": form_context}, default=str)),
-            ]
-        )
-        parsed = _extract_json(str(response.content))
-    else:
-        lowered = raw_notes.lower()
-        parsed = {
-            "summary": raw_notes[:240] + ("..." if len(raw_notes) > 240 else ""),
-            "sentiment": "Positive" if any(word in lowered for word in ["interested", "positive", "adopt"]) else "Neutral",
-            "products": [product for product in PRODUCTS if product.lower() in lowered],
-            "topics": [topic for topic in ["efficacy", "safety", "access", "dosing", "samples"] if topic in lowered],
-            "objections": [sentence.strip() for sentence in re.split(r"[.!?]", raw_notes) if "concern" in sentence.lower()],
-            "opportunities": [sentence.strip() for sentence in re.split(r"[.!?]", raw_notes) if "interested" in sentence.lower()],
-            "compliance_flags": [term for term in COMPLIANCE_TERMS if term in lowered],
-            "next_best_action": "Schedule follow-up with approved educational material.",
-        }
+        try:
+            response = llm.invoke(
+                [
+                    SystemMessage(
+                        content=(
+                            "You are a life-sciences CRM analyst. Extract compliant, concise CRM fields "
+                            "from HCP interaction notes. Return only JSON with keys: summary, sentiment, "
+                            "products, topics, objections, opportunities, compliance_flags, next_best_action."
+                        )
+                    ),
+                    HumanMessage(content=json.dumps({"notes": raw_notes, "form_context": form_context}, default=str)),
+                ]
+            )
+            parsed = _extract_json(str(response.content))
+        except Exception:
+            parsed = {}
+
+    if not parsed:
+        parsed = local_note_analysis(raw_notes)
 
     parsed.setdefault("summary", raw_notes[:240])
     parsed.setdefault("sentiment", form_context.get("sentiment", "Neutral"))
@@ -78,6 +73,20 @@ def analyze_notes(raw_notes: str, form_context: dict[str, Any] | None = None) ->
     parsed.setdefault("compliance_flags", compliance_check(raw_notes))
     parsed.setdefault("next_best_action", "Confirm next clinical question and share approved resources.")
     return parsed
+
+
+def local_note_analysis(raw_notes: str) -> dict[str, Any]:
+    lowered = raw_notes.lower()
+    return {
+        "summary": raw_notes[:240] + ("..." if len(raw_notes) > 240 else ""),
+        "sentiment": "Positive" if any(word in lowered for word in ["interested", "positive", "adopt"]) else "Neutral",
+        "products": [product for product in PRODUCTS if product.lower() in lowered],
+        "topics": [topic for topic in ["efficacy", "safety", "access", "dosing", "samples"] if topic in lowered],
+        "objections": [sentence.strip() for sentence in re.split(r"[.!?]", raw_notes) if "concern" in sentence.lower()],
+        "opportunities": [sentence.strip() for sentence in re.split(r"[.!?]", raw_notes) if "interested" in sentence.lower()],
+        "compliance_flags": [term for term in COMPLIANCE_TERMS if term in lowered],
+        "next_best_action": "Schedule follow-up with approved educational material.",
+    }
 
 
 def compliance_check(text: str) -> list[str]:

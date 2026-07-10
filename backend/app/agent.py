@@ -243,14 +243,23 @@ def run_crm_agent(message: str, hcp_id: int | None, rep_id: int) -> dict[str, An
             "Ask one short clarification only if a required field is missing."
         ),
     }
-    result = graph.invoke(
-        {
-            "messages": [
-                SystemMessage(content=SYSTEM_PROMPT),
-                HumanMessage(content=json.dumps(contextual_message)),
-            ]
+    try:
+        result = graph.invoke(
+            {
+                "messages": [
+                    SystemMessage(content=SYSTEM_PROMPT),
+                    HumanMessage(content=json.dumps(contextual_message)),
+                ]
+            }
+        )
+    except Exception:
+        return {
+            "reply": (
+                "The LangGraph agent reached Groq but the LLM request failed. "
+                "Check that backend/.env has a valid GROQ_API_KEY, then restart the backend."
+            ),
+            "tool_activity": [],
         }
-    )
     messages = result["messages"]
     tool_activity = [
         getattr(message_item, "name", "tool")
